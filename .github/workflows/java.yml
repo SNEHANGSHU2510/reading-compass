@@ -1,0 +1,35 @@
+name: Java checks
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        java: ['8', '17', '21']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Compile and run regression suite
+        run: |
+          mkdir -p out
+          javac -Xlint:all -d out Book.java Library.java LibraryManagementSystem.java LibraryTest.java
+          java -cp out LibraryTest
+      - name: Check console and persistence across restarts
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/reading-compass.properties"
+          result=$(printf 'borrow\n1\nAlice\nexit\n' | java -cp out LibraryManagementSystem "$file")
+          grep -Fq 'Saved.' <<< "$result"
+          result=$(printf 'loans\nAlice\nreturn\n1\nAlice\ncompass\nClassic\n20\n7\nexit\n' | java -cp out LibraryManagementSystem "$file")
+          grep -Fq 'Borrowed; due' <<< "$result"
+          grep -Fq 'Returned successfully.' <<< "$result"
+          grep -Fq 'A Christmas Carol' <<< "$result"
+          result=$(printf 'borrow\ninvalid\nsearch\n\nexit\n' | java -cp out LibraryManagementSystem "$file")
+          grep -Fq 'Please enter a whole number.' <<< "$result"
+          grep -Fq 'Fields cannot be blank.' <<< "$result"
+          java -cp out LibraryManagementSystem "$file" < /dev/null
+          printf 'add\nIncomplete\n' | java -cp out LibraryManagementSystem "$file"
